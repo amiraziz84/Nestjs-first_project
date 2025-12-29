@@ -8,13 +8,16 @@ generator client {
 }
 
 model User {
-  id              String   @id @default(uuid())
-  email           String   @unique
-  password        String
-  isEmailVerified Boolean  @default(false)
+  id             String   @id @default(uuid())
+  email          String   @unique
+  password       String
+  name           String?
+  phone          String?
+  profileImage   String?
+  isEmailVerified Boolean @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
   tokens Token[]
 }

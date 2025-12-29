@@ -1,26 +1,78 @@
-import { Injectable } from '@nestjs/common';
-import { CreateProfileDto } from './dto/create-profile.dto';
-import { UpdateProfileDto } from './dto/update-profile.dto';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { S3Service } from '../aws/s3.service';
 
 @Injectable()
 export class ProfileService {
-  create(createProfileDto: CreateProfileDto) {
-    return 'This action adds a new profile';
+  constructor(
+    private prisma: PrismaService,
+    private s3Service: S3Service,
+  ) {}
+
+  async getProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        profileImage: true,
+        isEmailVerified: true,
+      },
+    });
+
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 
-  findAll() {
-    return `This action returns all profile`;
+  async uploadProfileImage(userId: string, file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('Image is required');
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) throw new NotFoundException('User not found');
+
+    if (user.profileImage) {
+      await this.s3Service.deleteImageByUrl(user.profileImage);
+    }
+
+    const imageUrl = await this.s3Service.uploadProfileImage(file);
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { profileImage: imageUrl },
+      select: {
+        id: true,
+        profileImage: true,
+      },
+    });
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} profile`;
-  }
+  async deleteProfileImage(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
 
-  update(id: number, updateProfileDto: UpdateProfileDto) {
-    return `This action updates a #${id} profile`;
-  }
+    if (!user || !user.profileImage) {
+      throw new BadRequestException('No profile image found');
+    }
 
-  remove(id: number) {
-    return `This action removes a #${id} profile`;
+    await this.s3Service.deleteImageByUrl(user.profileImage);
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: { profileImage: null },
+      select: {
+        id: true,
+        profileImage: true,
+      },
+    });
   }
 }

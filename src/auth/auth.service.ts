@@ -11,7 +11,8 @@ import { SignupDto } from './dto/signup.dto';
 import { LoginDto } from './dto/login.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { UsersService } from '../user/user.service';
-
+import { MailService } from '../mail/mail.service';
+import { randomUUID } from 'crypto';
 
 @Injectable()
 export class AuthService {
@@ -19,6 +20,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
+    private readonly mailService: MailService,
   ) {}
 
   // ======================
@@ -36,8 +38,7 @@ export class AuthService {
 
     const user = await this.usersService.createUser(email, hashedPassword);
 
-    // Email verification token
-    const token = crypto.randomUUID();
+    const token = randomUUID();
 
     await this.prisma.token.create({
       data: {
@@ -48,10 +49,11 @@ export class AuthService {
       },
     });
 
-    // 👉 yahan normally email send hoti hai
+    //  SEND EMAIL
+    await this.mailService.sendVerificationEmail(user.email, token);
+
     return {
       message: 'Signup successful. Please verify your email.',
-      verifyToken: token, // dev/testing purpose
     };
   }
 
@@ -72,7 +74,9 @@ export class AuthService {
     );
 
     const found = matched.find((t) => t.match);
-    if (!found) throw new BadRequestException('Invalid or expired token');
+    if (!found) {
+      throw new BadRequestException('Invalid or expired token');
+    }
 
     await this.usersService.verifyEmail(found.token.userId);
 
@@ -101,7 +105,6 @@ export class AuthService {
     }
 
     const tokens = await this.generateTokens(user.id, user.email);
-
     await this.storeRefreshToken(user.id, tokens.refreshToken);
 
     return tokens;
@@ -112,9 +115,11 @@ export class AuthService {
   // ======================
   async forgotPassword(email: string) {
     const user = await this.usersService.findByEmail(email);
-    if (!user) return { message: 'If email exists, reset link sent' };
+    if (!user) {
+      return { message: 'If email exists, reset link sent' };
+    }
 
-    const token = crypto.randomUUID();
+    const token = randomUUID();
 
     await this.prisma.token.create({
       data: {
@@ -125,9 +130,11 @@ export class AuthService {
       },
     });
 
+    //  SEND EMAIL
+    await this.mailService.sendPasswordResetEmail(user.email, token);
+
     return {
       message: 'Password reset link sent',
-      resetToken: token, // dev/testing
     };
   }
 
@@ -149,7 +156,9 @@ export class AuthService {
     );
 
     const found = matched.find((t) => t.match);
-    if (!found) throw new BadRequestException('Invalid or expired token');
+    if (!found) {
+      throw new BadRequestException('Invalid or expired token');
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -173,7 +182,6 @@ export class AuthService {
     if (!user) throw new ForbiddenException('Access denied');
 
     const tokens = await this.generateTokens(user.id, user.email);
-
     await this.storeRefreshToken(user.id, tokens.refreshToken);
 
     return tokens;
@@ -197,21 +205,20 @@ export class AuthService {
   // Helpers
   // ======================
   async generateTokens(userId: string, email: string) {
-  const payload = { sub: userId, email };
+    const payload = { sub: userId, email };
 
-  const accessToken = await this.jwtService.signAsync(payload, {
-    secret: process.env.JWT_ACCESS_SECRET, // ✅ SAME SECRET
-    expiresIn: '15m',
-  });
+    const accessToken = await this.jwtService.signAsync(payload, {
+      secret: process.env.JWT_ACCESS_SECRET,
+      expiresIn: '15m',
+    });
 
-  const refreshToken = await this.jwtService.signAsync(payload, {
-    secret: process.env.JWT_REFRESH_SECRET,
-    expiresIn: '7d',
-  });
+    const refreshToken = await this.jwtService.signAsync(payload, {
+      secret: process.env.JWT_REFRESH_SECRET,
+      expiresIn: '7d',
+    });
 
-  return { accessToken, refreshToken };
-}
-
+    return { accessToken, refreshToken };
+  }
 
   private async storeRefreshToken(userId: string, token: string) {
     const hashedToken = await bcrypt.hash(token, 10);

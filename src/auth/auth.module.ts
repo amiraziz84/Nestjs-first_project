@@ -5,9 +5,11 @@ import { UserModule } from '../user/user.module';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { PassportModule } from '@nestjs/passport';
+import { MailModule } from '../mail/mail.module';
 
 @Module({
   imports: [
+    MailModule,
     PassportModule, // ✅ THIS WAS MISSING
     UserModule, // 👈 UsersService yahan se ayega
     JwtModule.register({
